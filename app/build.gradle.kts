@@ -29,6 +29,7 @@ android {
         release { isMinifyEnabled = false }
     }
     packaging {
+        jniLibs { useLegacyPackaging = true }
         resources {
             excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/*.version", "kotlin-tooling-metadata.json")
         }
