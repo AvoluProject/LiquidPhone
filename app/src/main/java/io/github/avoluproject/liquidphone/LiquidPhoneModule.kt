@@ -135,29 +135,8 @@ private object PhoneHooks {
                 }
             )
 
-            val backgroundHook = object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val view = param.thisObject as? View ?: return
-                    val settings = readSettings() ?: return
-                    styleView(view, settings, packageName)
-                }
-            }
-            XposedHelpers.findAndHookMethod(View::class.java, "setBackground", Drawable::class.java, backgroundHook)
-            XposedHelpers.findAndHookMethod(View::class.java, "setBackgroundDrawable", Drawable::class.java, backgroundHook)
-
-            XposedHelpers.findAndHookMethod(
-                ViewGroup::class.java,
-                "addView",
-                View::class.java,
-                ViewGroup.LayoutParams::class.java,
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val child = param.args[0] as? View ?: return
-                        val settings = readSettings() ?: return
-                        styleTree(child, settings, packageName)
-                    }
-                }
-            )
+            // Keep hooks at the Activity lifecycle boundary. Styling every setBackground/addView
+            // call causes excessive re-entry in Samsung's custom Phone UI and can destabilize it.
             XposedBridge.log("$TAG: hooks installed for $packageName")
         } catch (t: Throwable) {
             XposedBridge.log(TAG + ": hook installation failed for " + packageName + ": " + t.stackTraceToString())
@@ -186,15 +165,27 @@ private object PhoneHooks {
         }
 
         val root = activity.window.decorView
-        root.post { styleTree(root, settings, packageName) }
+        root.post {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                styleTree(root, settings, packageName)
+                // Samsung inflates some call controls after the first frame.
+                root.postDelayed({
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        styleTree(root, settings, packageName)
+                    }
+                }, 350L)
+            }
+        }
     }
 
     private fun styleTree(root: View, settings: LiquidPhoneSettings, packageName: String) {
         if (!settings.enabled) return
-        styleView(root, settings, packageName)
+        runCatching { styleView(root, settings, packageName) }
+            .onFailure { XposedBridge.log("$TAG: skipped unsupported View: $it") }
         if (root is ViewGroup) {
             for (index in 0 until root.childCount) {
-                styleTree(root.getChildAt(index), settings, packageName)
+                val child = root.getChildAt(index) ?: continue
+                styleTree(child, settings, packageName)
             }
         }
     }
