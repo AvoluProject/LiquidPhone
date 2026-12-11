@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiquidPhone</string>
+    <string name="xposed_description">Liquid Glass styling for Samsung Phone and InCall UI on One UI 8+.</string>
+</resources>
