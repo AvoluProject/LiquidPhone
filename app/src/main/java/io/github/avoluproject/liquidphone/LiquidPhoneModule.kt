@@ -2,12 +2,15 @@ package io.github.avoluproject.liquidphone
 
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -186,30 +189,56 @@ private object PhoneHooks {
         val root = activity.window.decorView
         root.post {
             if (!activity.isFinishing && !activity.isDestroyed) {
-                styleTree(root, settings, packageName)
+                // Capture the actual Phone window before installing glass surfaces.
+                // Backdrop's original refraction shader samples this window image per native control.
+                val snapshot = captureWindowBackdrop(root)
+                styleTree(root, settings, packageName, root, snapshot)
                 // Samsung inflates some call controls after the first frame.
                 root.postDelayed({
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        styleTree(root, settings, packageName)
+                        styleTree(root, settings, packageName, root, snapshot)
                     }
                 }, 350L)
             }
         }
     }
 
-    private fun styleTree(root: View, settings: LiquidPhoneSettings, packageName: String) {
+    private fun captureWindowBackdrop(root: View): Bitmap? {
+        if (root.width <= 0 || root.height <= 0) return null
+        return runCatching {
+            Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                root.draw(Canvas(bitmap))
+            }
+        }.onFailure {
+            XposedBridge.log("$TAG: window backdrop capture failed: $it")
+        }.getOrNull()
+    }
+
+    private fun styleTree(
+        node: View,
+        settings: LiquidPhoneSettings,
+        packageName: String,
+        windowRoot: View,
+        snapshot: Bitmap?
+    ) {
         if (!settings.enabled) return
-        runCatching { styleView(root, settings, packageName) }
+        runCatching { styleView(node, settings, packageName, windowRoot, snapshot) }
             .onFailure { XposedBridge.log("$TAG: skipped unsupported View: $it") }
-        if (root is ViewGroup) {
-            for (index in 0 until root.childCount) {
-                val child = root.getChildAt(index) ?: continue
-                styleTree(child, settings, packageName)
+        if (node is ViewGroup) {
+            for (index in 0 until node.childCount) {
+                val child = node.getChildAt(index) ?: continue
+                styleTree(child, settings, packageName, windowRoot, snapshot)
             }
         }
     }
 
-    private fun styleView(view: View, s: LiquidPhoneSettings, packageName: String) {
+    private fun styleView(
+        view: View,
+        s: LiquidPhoneSettings,
+        packageName: String,
+        windowRoot: View,
+        snapshot: Bitmap?
+    ) {
         if (!s.enabled) return
 
         when (view) {
@@ -220,7 +249,7 @@ private object PhoneHooks {
                 view.progressTintList = accent
                 view.progressBackgroundTintList = track
                 view.thumbTintList = ColorStateList.valueOf(Color.WHITE)
-                applyGlassBackground(view, s)
+                applyGlassBackground(view, s, windowRoot, snapshot)
                 return
             }
             is CompoundButton -> {
@@ -273,9 +302,26 @@ private object PhoneHooks {
         return runCatching { view.resources.getResourceEntryName(view.id).lowercase() }.getOrDefault("")
     }
 
-    private fun applyGlassBackground(view: View, settings: LiquidPhoneSettings) {
+    private fun applyGlassBackground(
+        view: View,
+        settings: LiquidPhoneSettings,
+        windowRoot: View,
+        snapshot: Bitmap?
+    ) {
         if (view.background is NativeGlassDrawable) return
-        view.background = NativeGlassDrawable(settings, view.resources.displayMetrics.density)
+        val viewLocation = IntArray(2)
+        val rootLocation = IntArray(2)
+        view.getLocationOnScreen(viewLocation)
+        windowRoot.getLocationOnScreen(rootLocation)
+        val originX = (viewLocation[0] - rootLocation[0]).toFloat()
+        val originY = (viewLocation[1] - rootLocation[1]).toFloat()
+        view.background = NativeGlassDrawable(
+            settings = settings,
+            density = view.resources.displayMetrics.density,
+            backdropBitmap = snapshot,
+            backdropOriginX = originX,
+            backdropOriginY = originY
+        )
         view.invalidate()
     }
 
@@ -314,7 +360,10 @@ private object PhoneHooks {
 
 private class NativeGlassDrawable(
     private val settings: LiquidPhoneSettings,
-    density: Float
+    density: Float,
+    backdropBitmap: Bitmap?,
+    private val backdropOriginX: Float,
+    private val backdropOriginY: Float
 ) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
@@ -323,56 +372,81 @@ private class NativeGlassDrawable(
     private var drawableAlpha = 255
     private var pressed = false
 
+    // API 33+ RuntimeShader is the Android native path for the original Backdrop refraction formula.
+    private val refractionShader: RuntimeShader? = if (
+        Build.VERSION.SDK_INT >= 33 && backdropBitmap != null
+    ) {
+        runCatching {
+            RuntimeShader(BackdropNativeShader.SOURCE).apply {
+                setInputShader(
+                    "content",
+                    BitmapShader(backdropBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                )
+            }
+        }.onFailure {
+            XposedBridge.log("LiquidPhone: AGSL refraction shader unavailable: $it")
+        }.getOrNull()
+    } else {
+        null
+    }
+
     override fun draw(canvas: Canvas) {
         rect.set(bounds)
         if (rect.isEmpty) return
-        val extra = if (pressed) 0.10f else 0f
-        val surfaceAlpha = ((settings.surfaceAlpha + extra).coerceIn(0.05f, 0.62f) * 255f).toInt() * drawableAlpha / 255
-        val left = rect.left
-        val top = rect.top
-        val right = rect.right
-        val bottom = rect.bottom
+
+        val highlightAlpha = (settings.borderStrength * if (pressed) 185f else 125f)
+            .toInt().coerceIn(0, 220) * drawableAlpha / 255
 
         paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(
-            left, top, right, bottom,
-            Color.argb(surfaceAlpha, 245, 250, 255),
-            Color.argb((surfaceAlpha * 0.58f).toInt(), 75, 105, 145),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(rect, radius, radius, paint)
-        paint.shader = null
+        val shader = refractionShader
+        if (shader != null) {
+            shader.setFloatUniform("size", rect.width(), rect.height())
+            shader.setFloatUniform("origin", backdropOriginX + rect.left, backdropOriginY + rect.top)
+            shader.setFloatUniform("cornerRadii", radius, radius, radius, radius)
+            shader.setFloatUniform("refractionHeight", settings.refractionHeightDp * densityForStroke)
+            shader.setFloatUniform("refractionAmount", settings.refractionAmountDp * densityForStroke)
+            shader.setFloatUniform("depthEffect", 1f)
+            paint.shader = shader
+            paint.alpha = drawableAlpha
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.shader = null
+            paint.alpha = 255
 
-        val highlightAlpha = (settings.borderStrength * if (pressed) 175f else 115f).toInt()
-            .coerceIn(0, 220) * drawableAlpha / 255
+            // A restrained translucent film sits above the refracted window pixels.
+            paint.color = Color.argb(
+                ((settings.surfaceAlpha + if (pressed) 0.08f else 0f).coerceIn(0.04f, 0.48f) * 255f).toInt() * drawableAlpha / 255,
+                245, 250, 255
+            )
+            canvas.drawRoundRect(rect, radius, radius, paint)
+        } else {
+            // Older Android versions keep a safe, non-crashing translucent fallback.
+            val alpha = (settings.surfaceAlpha.coerceIn(0.05f, 0.48f) * 255f).toInt() * drawableAlpha / 255
+            paint.shader = LinearGradient(
+                rect.left, rect.top, rect.right, rect.bottom,
+                Color.argb(alpha, 245, 250, 255),
+                Color.argb((alpha * 0.55f).toInt(), 75, 105, 145),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.shader = null
+        }
+
+        val inset = maxOf(1f, densityForStroke)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = maxOf(0.7f * densityForStroke, 0.8f)
         paint.color = Color.argb(highlightAlpha, 255, 255, 255)
         canvas.drawRoundRect(rect, radius, radius, paint)
 
-        val inset = maxOf(1f, densityForStroke)
         val inner = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
         if (inner.width() > 0f && inner.height() > 0f) {
             paint.strokeWidth = 0.55f * densityForStroke
-            paint.color = Color.argb((highlightAlpha * 0.34f).toInt(), 255, 255, 255)
+            paint.color = Color.argb((highlightAlpha * 0.32f).toInt(), 255, 255, 255)
             canvas.drawRoundRect(inner, maxOf(0f, radius - inset), maxOf(0f, radius - inset), paint)
         }
 
-        paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(
-            left, top, left, bottom * 0.88f,
-            Color.argb((highlightAlpha * 0.42f).toInt(), 255, 255, 255),
-            Color.TRANSPARENT,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(
-            RectF(left + inset, top + inset, right - inset, top + rect.height() * 0.46f),
-            radius, radius, paint
-        )
-        paint.shader = null
-
         if (pressed && settings.motionPreset != 2) {
-            paint.color = Color.argb(35 * drawableAlpha / 255, 255, 255, 255)
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb(30 * drawableAlpha / 255, 255, 255, 255)
             canvas.drawRoundRect(rect, radius, radius, paint)
         }
     }
