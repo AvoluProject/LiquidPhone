@@ -1,389 +1,480 @@
 package io.github.avoluproject.liquidphone
 
-import android.app.Activity
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.Switch
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.WindowCompat
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.catalog.components.LiquidBottomTab
+import com.kyant.backdrop.catalog.components.LiquidBottomTabs
+import com.kyant.backdrop.catalog.components.LiquidButton
+import com.kyant.backdrop.catalog.components.LiquidSlider
+import com.kyant.backdrop.catalog.components.LiquidToggle
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.RoundedRectangle
 
-class MainActivity : Activity() {
-    private lateinit var settings: LiquidPhoneSettings
-    private lateinit var statusText: TextView
-    private lateinit var applyButton: Button
-    private var previewToggle = true
-
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        settings = LiquidPhoneSettingsStore.read(this)
-        window.statusBarColor = Color.rgb(8, 14, 27)
-        window.navigationBarColor = Color.rgb(8, 14, 27)
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            window.isNavigationBarContrastEnforced = false
-        }
-        window.decorView.systemUiVisibility =
-            window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv() and
-                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
-        setContentView(buildScreen())
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        setContent { LiquidPhoneApp(this) }
     }
-
-    private fun buildScreen(): View {
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            setBackgroundColor(Color.rgb(8, 14, 27))
-            setPadding(0, dp(8), 0, dp(18))
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(20))
-        }
-        scroll.addView(content, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-
-        addText(content, "LIQUIDPHONE", 12f, Color.rgb(128, 223, 255), true, 3f)
-        addText(content, "Samsung Phone, reimagined.", 27f, Color.rgb(244, 248, 255), true, 2f)
-        addText(content, "LSPosed module · One UI 8+ · Backdrop 2.0.1", 12f, Color.rgb(158, 173, 195), false, 18f)
-
-        addCard(content) {
-            addSettingRow(this, "Master switch", "Enable or pause all Phone hooks.", settings.enabled) {
-                settings = settings.copy(enabled = it)
-                changed()
-            }
-        }
-
-        addSection(content, "LIVE PREVIEW")
-        addCard(content) {
-            addText(this, "Native glass preview", 15f, Color.WHITE, true, 3f)
-            addText(this, "This preview uses Android-native drawing so the settings screen stays stable on One UI.", 12f, Color.rgb(158, 173, 195), false, 10f)
-            val sample = TextView(this@MainActivity).apply {
-                text = "  Incoming call controls  "
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = glassBackground(24f)
-                setPadding(dp(18), dp(13), dp(18), dp(13))
-            }
-            addView(sample, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-            val sampleRow = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            val sampleLabel = TextView(this@MainActivity).apply {
-                text = "Preview toggle"
-                textSize = 13f
-                setTextColor(Color.rgb(244, 248, 255))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            sampleRow.addView(sampleLabel)
-            val demo = Switch(this@MainActivity).apply {
-                isChecked = previewToggle
-                thumbTintList = switchThumbTint()
-                trackTintList = switchTrackTint()
-                setOnCheckedChangeListener { _, checked -> previewToggle = checked }
-            }
-            sampleRow.addView(demo)
-            addView(sampleRow)
-        }
-
-        addSection(content, "HOOK TARGETS")
-        addCard(content) {
-            addSettingRow(this, "Phone window navigation bar", "Tint the navigation bar owned by the Phone window.", settings.navigationBar) {
-                settings = settings.copy(navigationBar = it); changed()
-            }
-            addSettingRow(this, "Native buttons and actions", "Call actions and clickable controls.", settings.buttons) {
-                settings = settings.copy(buttons = it); changed()
-            }
-            addSettingRow(this, "Dial pad keys", "Apply the glass treatment to keypad keys.", settings.dialPad) {
-                settings = settings.copy(dialPad = it); changed()
-            }
-            addSettingRow(this, "Switches and toggles", "Tint native Switch and CompoundButton widgets.", settings.switches) {
-                settings = settings.copy(switches = it); changed()
-            }
-            addSettingRow(this, "Sliders", "Tint native SeekBar tracks and thumbs.", settings.sliders) {
-                settings = settings.copy(sliders = it); changed()
-            }
-            addSettingRow(this, "In-call controls", "Apply to controls inside Samsung InCall UI.", settings.inCallControls) {
-                settings = settings.copy(inCallControls = it); changed()
-            }
-        }
-
-        addSection(content, "GLASS MATERIAL")
-        addCard(content) {
-            addSliderRow(this, "Surface opacity", (settings.surfaceAlpha * 100).toInt(), 8, 48, "%") {
-                settings = settings.copy(surfaceAlpha = it / 100f); changed()
-            }
-            addSliderRow(this, "Rim highlight", (settings.borderStrength * 100).toInt(), 10, 100, "%") {
-                settings = settings.copy(borderStrength = it / 100f); changed()
-            }
-            addSliderRow(this, "Corner radius", settings.cornerRadiusDp.toInt(), 8, 36, " dp") {
-                settings = settings.copy(cornerRadiusDp = it.toFloat()); changed()
-            }
-            addText(this, "Accent colour", 14f, Color.WHITE, true, 8f)
-            val colors = listOf(
-                0xFF69CFFF.toInt(), 0xFF8B8CFF.toInt(),
-                0xFF71DEB5.toInt(), 0xFFFFA6CB.toInt()
-            )
-            val colorRow = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            colors.forEach { color ->
-                val chip = View(this@MainActivity).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(color)
-                        setStroke(dp(if (settings.accentColor == color) 2 else 1),
-                            if (settings.accentColor == color) Color.WHITE else 0x55FFFFFF)
-                    }
-                    setOnClickListener {
-                        settings = settings.copy(accentColor = color)
-                        changed()
-                        rebuild()
-                    }
-                }
-                val lp = LinearLayout.LayoutParams(dp(34), dp(34))
-                lp.marginEnd = dp(14)
-                colorRow.addView(chip, lp)
-            }
-            addView(colorRow)
-
-            addText(this, "Motion profile", 14f, Color.WHITE, true, 8f)
-            val motionRow = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            listOf("Liquid", "Soft", "Static").forEachIndexed { index, label ->
-                val chip = TextView(this@MainActivity).apply {
-                    text = label
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(14), dp(9), dp(14), dp(9))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(18).toFloat()
-                        setColor(if (settings.motionPreset == index) 0x553E9EC7 else 0x332C3B52)
-                        setStroke(dp(1), if (settings.motionPreset == index) 0xFF7EDCFF.toInt() else 0x33FFFFFF)
-                    }
-                    setOnClickListener {
-                        settings = settings.copy(motionPreset = index)
-                        changed()
-                        rebuild()
-                    }
-                }
-                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                lp.marginEnd = dp(8)
-                motionRow.addView(chip, lp)
-            }
-            addView(motionRow)
-        }
-
-        addCard(content) {
-            statusText = TextView(this@MainActivity).apply {
-                text = "Changes are local until you apply them."
-                textSize = 12f
-                setTextColor(Color.rgb(158, 173, 195))
-                maxLines = 2
-            }
-            addView(statusText)
-            applyButton = Button(this@MainActivity).apply {
-                text = "Apply & restart Phone"
-                isAllCaps = false
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                background = glassBackground(20f)
-                setOnClickListener { applyAndRestart() }
-            }
-            addView(applyButton, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
-            ))
-        }
-
-        addText(content, "LSPosed scope: com.samsung.android.dialer · com.samsung.android.incallui",
-            10f, Color.rgb(158, 173, 195), false, 0f)
-        return scroll
-    }
-
-    private fun addCard(parent: LinearLayout, content: LinearLayout.() -> Unit) {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glassBackground(26f)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            content()
-        }
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = dp(16)
-        parent.addView(card, lp)
-    }
-
-    private fun addSection(parent: LinearLayout, title: String) {
-        addText(parent, title, 11f, Color.rgb(158, 173, 195), true, 9f)
-    }
-
-    private fun addText(parent: LinearLayout, value: String, size: Float, color: Int, bold: Boolean, bottom: Float) {
-        val view = TextView(this).apply {
-            text = value
-            textSize = size
-            setTextColor(color)
-            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            letterSpacing = if (size <= 12f) 0.08f else 0f
-        }
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = dp(bottom.toInt())
-        parent.addView(view, lp)
-    }
-
-    private fun addSettingRow(
-        parent: LinearLayout,
-        title: String,
-        subtitle: String,
-        checked: Boolean,
-        onChange: (Boolean) -> Unit
-    ) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val texts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        addText(texts, title, 14f, Color.rgb(244, 248, 255), true, 2f)
-        addText(texts, subtitle, 11f, Color.rgb(158, 173, 195), false, 0f)
-        row.addView(texts)
-        val toggle = Switch(this).apply {
-            isChecked = checked
-            thumbTintList = switchThumbTint()
-            trackTintList = switchTrackTint()
-            setOnCheckedChangeListener { _, value -> onChange(value) }
-        }
-        row.addView(toggle)
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = dp(12)
-        parent.addView(row, lp)
-    }
-
-    private fun addSliderRow(
-        parent: LinearLayout,
-        title: String,
-        current: Int,
-        minValue: Int,
-        maxValue: Int,
-        suffix: String,
-        onChange: (Int) -> Unit
-    ) {
-        val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val labels = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val name = TextView(this).apply {
-            text = title
-            textSize = 14f
-            setTextColor(Color.rgb(244, 248, 255))
-        }
-        val value = TextView(this).apply {
-            text = "$current$suffix"
-            textSize = 12f
-            setTextColor(Color.rgb(185, 199, 218))
-        }
-        labels.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        labels.addView(value)
-        block.addView(labels)
-        val slider = SeekBar(this).apply {
-            max = maxValue - minValue
-            progress = (current - minValue).coerceIn(0, max)
-            progressTintList = ColorStateList.valueOf(settings.accentColor)
-            progressBackgroundTintList = ColorStateList.valueOf(0x66E1EBF8)
-            thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val next = progress + minValue
-                    value.text = "$next$suffix"
-                    if (fromUser) onChange(next)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        block.addView(slider)
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = dp(12)
-        parent.addView(block, lp)
-    }
-
-    private fun switchThumbTint() = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(Color.WHITE, Color.rgb(215, 222, 232))
-    )
-
-    private fun switchTrackTint() = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(settings.accentColor, 0x66E1EBF8)
-    )
-
-    private fun glassBackground(radiusDp: Float): GradientDrawable =
-        GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0x552A405C, 0x331C2A40, 0x442D4560)
-        ).apply {
-            cornerRadius = dp(radiusDp.toInt()).toFloat()
-            setStroke(dp(1), 0x33FFFFFF)
-        }
-
-    private fun changed() {
-        if (::statusText.isInitialized) {
-            statusText.text = "Unsaved changes"
-            statusText.setTextColor(Color.rgb(158, 173, 195))
-        }
-    }
-
-    private fun rebuild() {
-        val scrollY = (findViewById<View>(android.R.id.content) as? ScrollView)?.scrollY ?: 0
-        setContentView(buildScreen())
-        (findViewById<View>(android.R.id.content) as? ScrollView)?.scrollTo(0, scrollY)
-    }
-
-    private fun applyAndRestart() {
-        applyButton.isEnabled = false
-        if (!LiquidPhoneSettingsStore.persist(this, settings)) {
-            statusText.text = "Could not save settings."
-            applyButton.isEnabled = true
-            return
-        }
-        statusText.text = "Settings saved. Restarting Phone…"
-        Thread {
-            val result = runCatching {
-                val process = ProcessBuilder(
-                    "su", "-c",
-                    "am force-stop com.samsung.android.dialer; am force-stop com.samsung.android.incallui"
-                ).redirectErrorStream(true).start()
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                process.waitFor() to output
-            }
-            runOnUiThread {
-                val (code, output) = result.getOrElse { -1 to (it.message ?: "Unknown error") }
-                statusText.text = if (code == 0) {
-                    "Applied. Reopen Samsung Phone."
-                } else {
-                    "Settings saved. Restart failed (root permission required). $output"
-                }
-                statusText.setTextColor(if (code == 0) Color.rgb(139, 230, 192) else Color.rgb(255, 185, 120))
-                applyButton.isEnabled = true
-            }
-        }.start()
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 }
+
+private data class InstalledTargetApp(val label: String, val packageName: String, val icon: Drawable)
+
+private fun loadLaunchableApps(context: Context): List<InstalledTargetApp> {
+    val pm = context.packageManager
+    val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val matches = if (Build.VERSION.SDK_INT >= 33) {
+        pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()))
+    } else {
+        @Suppress("DEPRECATION")
+        pm.queryIntentActivities(query, PackageManager.MATCH_ALL)
+    }
+    return matches.mapNotNull { result ->
+        val info = result.activityInfo ?: return@mapNotNull null
+        val pkg = info.packageName ?: return@mapNotNull null
+        if (!info.enabled || pkg == context.packageName) return@mapNotNull null
+        runCatching {
+            InstalledTargetApp(result.loadLabel(pm)?.toString()?.ifBlank { pkg } ?: pkg, pkg, result.loadIcon(pm))
+        }.getOrNull()
+    }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
+}
+
+@Composable
+private fun LiquidPhoneApp(activity: MainActivity) {
+    var settings by remember { mutableStateOf(LiquidPhoneSettingsStore.read(activity)) }
+    var page by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf("Ready · Backdrop 2.0.1 loaded") }
+    val backdrop = rememberLayerBackdrop()
+
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            Image(
+                androidx.compose.ui.res.painterResource(R.drawable.liquidphone_wallpaper),
+                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color(0x44202A45),
+                        0.5f to Color(0x77303E58),
+                        1f to Color(0xCC07101E)
+                    )
+                )
+            )
+        }
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 9.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    BasicText("LIQUIDPHONE", style = TextStyle(Color(0xFFBCEBFF), 11.sp, FontWeight.Bold, letterSpacing = 2.4.sp))
+                    BasicText(
+                        listOf("Phone experience", "Choose your apps", "Glass studio")[page],
+                        style = TextStyle(Color.White, 24.sp, FontWeight.SemiBold)
+                    )
+                }
+                BasicText(
+                    "2.0.1",
+                    Modifier.drawBackdrop(
+                        backdrop, { RoundedRectangle(18.dp) },
+                        effects = { vibrancy(); blur(5.dp.toPx()); lens(12.dp.toPx(), 18.dp.toPx(), depthEffect = true) },
+                        highlight = { Highlight.Plain },
+                        onDrawSurface = { drawRect(Color.White.copy(alpha = 0.12f)) }
+                    ).padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = TextStyle(Color.White, 11.sp, FontWeight.Medium)
+                )
+            }
+
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (page) {
+                    1 -> AppPickerPage(settings, backdrop) { settings = it }
+                    2 -> GlassStudioPage(settings, backdrop) { settings = it }
+                    else -> ModulePage(activity, settings, backdrop, status, { status = it }) { settings = it }
+                }
+            }
+
+            LiquidBottomTabs(
+                selectedTabIndex = { page },
+                onTabSelected = { page = it },
+                backdrop = backdrop,
+                tabsCount = 3,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)
+            ) {
+                LiquidBottomTab({ page = 0 }) {
+                    BasicText("◈", style = TextStyle(Color.White, 17.sp))
+                    BasicText("Module", style = TextStyle(Color.White, 10.sp))
+                }
+                LiquidBottomTab({ page = 1 }) {
+                    BasicText("▦", style = TextStyle(Color.White, 17.sp))
+                    BasicText("Apps", style = TextStyle(Color.White, 10.sp))
+                }
+                LiquidBottomTab({ page = 2 }) {
+                    BasicText("✧", style = TextStyle(Color.White, 17.sp))
+                    BasicText("Studio", style = TextStyle(Color.White, 10.sp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModulePage(
+    activity: MainActivity,
+    settings: LiquidPhoneSettings,
+    backdrop: Backdrop,
+    status: String,
+    onStatus: (String) -> Unit,
+    onChange: (LiquidPhoneSettings) -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            GlassCard(backdrop, settings) {
+                BasicText("MASTER CONTROL", style = eyebrow())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BasicText("LiquidPhone hooks", style = heading(18))
+                        BasicText("Enable or pause the module for its selected targets.", style = body())
+                    }
+                    LiquidToggle({ settings.enabled }, { onChange(settings.copy(enabled = it)) }, backdrop)
+                }
+                BasicText(
+                    "${settings.selectedApps.size} extra apps selected · Samsung Phone + InCall UI built in",
+                    style = body()
+                )
+            }
+        }
+        item {
+            GlassCard(backdrop, settings) {
+                BasicText("PHONE COMPONENTS", style = eyebrow())
+                FeatureRow("Navigation bar tint", "Phone window only", settings.navigationBar, backdrop) { onChange(settings.copy(navigationBar = it)) }
+                FeatureRow("Buttons and actions", "Native clickable controls", settings.buttons, backdrop) { onChange(settings.copy(buttons = it)) }
+                FeatureRow("Dial pad keys", "Keypad and number controls", settings.dialPad, backdrop) { onChange(settings.copy(dialPad = it)) }
+                FeatureRow("Switches and toggles", "Native Switch and CompoundButton", settings.switches, backdrop) { onChange(settings.copy(switches = it)) }
+                FeatureRow("Sliders", "Native SeekBar tracks and thumbs", settings.sliders, backdrop) { onChange(settings.copy(sliders = it)) }
+                FeatureRow("In-call controls", "Answer, reject and call actions", settings.inCallControls, backdrop) { onChange(settings.copy(inCallControls = it)) }
+            }
+        }
+        item {
+            GlassCard(backdrop, settings) {
+                BasicText("MODULE STATUS", style = eyebrow())
+                BasicText(status, style = body())
+                BasicText(
+                    "Apps picked here must also be enabled in LiquidPhone's scope inside LSPosed. This screen cannot edit LSPosed scope.",
+                    style = TextStyle(Color(0xFFFFD99A), 11.sp)
+                )
+                LiquidButton(
+                    onClick = {
+                        if (!LiquidPhoneSettingsStore.persist(activity, settings)) {
+                            onStatus("Could not save preferences.")
+                        } else {
+                            onStatus("Settings saved. Restarting Samsung Phone…")
+                            Thread {
+                                val result = runCatching {
+                                    val process = ProcessBuilder(
+                                        "su", "-c",
+                                        "am force-stop com.samsung.android.dialer; am force-stop com.samsung.android.incallui"
+                                    ).redirectErrorStream(true).start()
+                                    val output = process.inputStream.bufferedReader().use { it.readText() }
+                                    process.waitFor() to output
+                                }
+                                activity.runOnUiThread {
+                                    val (code, output) = result.getOrElse { -1 to (it.message ?: "Unknown error") }
+                                    onStatus(if (code == 0) "Saved. Reopen Samsung Phone." else "Saved; restart needs root permission: $output")
+                                }
+                            }.start()
+                        }
+                    },
+                    backdrop = backdrop,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    BasicText("Save & restart Phone", style = TextStyle(Color.White, 14.sp, FontWeight.SemiBold))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppPickerPage(
+    settings: LiquidPhoneSettings,
+    backdrop: Backdrop,
+    onChange: (LiquidPhoneSettings) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val apps = remember { loadLaunchableApps(context) }
+    var query by remember { mutableStateOf("") }
+    val filtered = apps.filter {
+        query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true)
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(backdrop, settings) {
+            BasicText("APP TARGET PICKER", style = eyebrow())
+            BasicText("Choose installed apps whose native controls should be styled by LiquidPhone.", style = body())
+            BasicText(
+                "${settings.selectedApps.size} selected · ${apps.size} launchable apps found",
+                style = TextStyle(Color(0xFFBDEEFF), 12.sp, FontWeight.SemiBold)
+            )
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                cursorBrush = SolidColor(Color.White),
+                textStyle = TextStyle(Color.White, 14.sp),
+                modifier = Modifier.fillMaxWidth().drawBackdrop(
+                    backdrop, { RoundedRectangle(18.dp) },
+                    effects = { vibrancy(); blur(7.dp.toPx()); lens(10.dp.toPx(), 16.dp.toPx()) },
+                    highlight = { Highlight.Plain },
+                    onDrawSurface = { drawRect(Color.White.copy(alpha = 0.10f)) }
+                ).padding(horizontal = 14.dp, vertical = 13.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) BasicText("Search apps or package names…", style = body())
+                        inner()
+                    }
+                }
+            )
+            BasicText(
+                "After choosing an app, add it to LiquidPhone's LSPosed scope too. This picker stores targets but cannot change LSPosed permissions.",
+                style = TextStyle(Color(0xFFFFD99A), 11.sp)
+            )
+        }
+
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            items(filtered, key = { it.packageName }) { app ->
+                val checked = app.packageName in settings.selectedApps
+                Row(
+                    Modifier.fillMaxWidth().drawBackdrop(
+                        backdrop, { RoundedRectangle(20.dp) },
+                        effects = { vibrancy(); blur(8.dp.toPx()); lens(13.dp.toPx(), 20.dp.toPx(), depthEffect = true) },
+                        highlight = { Highlight.Plain.copy(alpha = 0.65f) },
+                        shadow = { Shadow(radius = 12.dp, color = Color.Black.copy(alpha = 0.14f)) },
+                        onDrawSurface = { drawRect(Color.White.copy(alpha = 0.09f)) }
+                    ).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    val bitmap = remember(app.packageName) {
+                        runCatching { app.icon.toBitmap(96, 96).asImageBitmap() }.getOrNull()
+                    }
+                    if (bitmap != null) {
+                        Image(bitmap, null, Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        BasicText(app.label, style = TextStyle(Color.White, 13.sp, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(app.packageName, style = TextStyle(Color(0xFFCFD9E8), 9.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    LiquidToggle(
+                        { checked },
+                        { enabled ->
+                            val next = if (enabled) settings.selectedApps + app.packageName else settings.selectedApps - app.packageName
+                            onChange(settings.copy(selectedApps = next))
+                        },
+                        backdrop
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassStudioPage(
+    settings: LiquidPhoneSettings,
+    backdrop: Backdrop,
+    onChange: (LiquidPhoneSettings) -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            GlassCard(backdrop, settings) {
+                BasicText("REAL BACKDROP PREVIEW", style = eyebrow())
+                BasicText(
+                    "This preview uses the original Backdrop 2.0.1 renderer: backdrop sampling, blur, vibrancy, lens refraction, highlights and spring-driven component motion.",
+                    style = body()
+                )
+                LiquidButton({}, backdrop, Modifier.fillMaxWidth(), tint = Color(settings.accentColor)) {
+                    BasicText("Original LiquidButton", style = TextStyle(Color.White, 14.sp, FontWeight.Medium))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("Original LiquidToggle", Modifier.weight(1f), style = body())
+                    var demo by remember { mutableStateOf(true) }
+                    LiquidToggle({ demo }, { demo = it }, backdrop)
+                }
+                var demoValue by remember { mutableStateOf(0.68f) }
+                LiquidSlider(
+                    { demoValue }, { demoValue = it }, 0f..1f, 0.001f, backdrop,
+                    Modifier.fillMaxWidth().height(34.dp)
+                )
+            }
+        }
+        item {
+            GlassCard(backdrop, settings) {
+                BasicText("MATERIAL TUNING", style = eyebrow())
+                SliderSetting("Surface opacity", "${(settings.surfaceAlpha * 100).toInt()}%", settings.surfaceAlpha * 100f, 5f..42f, backdrop) {
+                    onChange(settings.copy(surfaceAlpha = it / 100f))
+                }
+                SliderSetting("Edge highlight", "${(settings.borderStrength * 100).toInt()}%", settings.borderStrength * 100f, 10f..100f, backdrop) {
+                    onChange(settings.copy(borderStrength = it / 100f))
+                }
+                SliderSetting("Corner radius", "${settings.cornerRadiusDp.toInt()} dp", settings.cornerRadiusDp, 10f..40f, backdrop) {
+                    onChange(settings.copy(cornerRadiusDp = it))
+                }
+                SliderSetting("Blur", "${settings.blurRadiusDp.toInt()} dp", settings.blurRadiusDp, 0f..24f, backdrop) {
+                    onChange(settings.copy(blurRadiusDp = it))
+                }
+                SliderSetting("Refraction height", "${settings.refractionHeightDp.toInt()} dp", settings.refractionHeightDp, 2f..28f, backdrop) {
+                    onChange(settings.copy(refractionHeightDp = it))
+                }
+                SliderSetting("Refraction amount", "${settings.refractionAmountDp.toInt()} dp", settings.refractionAmountDp, 4f..42f, backdrop) {
+                    onChange(settings.copy(refractionAmountDp = it))
+                }
+            }
+        }
+        item {
+            GlassCard(backdrop, settings) {
+                BasicText("ACCENT COLOUR", style = eyebrow())
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(0xFF69CFFF.toInt(), 0xFF8B8CFF.toInt(), 0xFF71DEB5.toInt(), 0xFFFFA6CB.toInt()).forEach { color ->
+                        LiquidButton(
+                            onClick = { onChange(settings.copy(accentColor = color)) },
+                            backdrop = backdrop,
+                            tint = Color(color)
+                        ) {
+                            BasicText("●", style = TextStyle(Color.White, 19.sp))
+                        }
+                    }
+                }
+                BasicText("Motion profile", style = body())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Liquid", "Soft", "Static").forEachIndexed { index, label ->
+                        LiquidButton(
+                            onClick = { onChange(settings.copy(motionPreset = index)) },
+                            backdrop = backdrop,
+                            tint = if (settings.motionPreset == index) Color(settings.accentColor) else Color.Unspecified
+                        ) {
+                            BasicText(label, style = TextStyle(Color.White, 12.sp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassCard(
+    backdrop: Backdrop,
+    settings: LiquidPhoneSettings,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().drawBackdrop(
+            backdrop,
+            { RoundedRectangle(settings.cornerRadiusDp.dp) },
+            effects = {
+                vibrancy()
+                blur(settings.blurRadiusDp.dp.toPx())
+                lens(
+                    settings.refractionHeightDp.dp.toPx(),
+                    settings.refractionAmountDp.dp.toPx(),
+                    depthEffect = true,
+                    chromaticAberration = settings.motionPreset == 0
+                )
+            },
+            highlight = { Highlight.Plain.copy(alpha = settings.borderStrength) },
+            shadow = {
+                Shadow(radius = 22.dp, color = Color.Black.copy(alpha = 0.20f), alpha = settings.borderStrength)
+            },
+            onDrawSurface = { drawRect(Color.White.copy(alpha = settings.surfaceAlpha)) }
+        ).padding(17.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun FeatureRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    backdrop: Backdrop,
+    onChanged: (Boolean) -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(title, style = heading(14))
+            BasicText(subtitle, style = body(11))
+        }
+        LiquidToggle({ checked }, onChanged, backdrop)
+    }
+}
+
+@Composable
+private fun SliderSetting(
+    title: String,
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    backdrop: Backdrop,
+    onChanged: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText(title, style = heading(13))
+            Spacer(Modifier.weight(1f))
+            BasicText(label, style = TextStyle(Color(0xFFCDEBFF), 11.sp))
+        }
+        LiquidSlider(
+            { value }, onChanged, range, 0.01f, backdrop,
+            Modifier.fillMaxWidth().height(32.dp)
+        )
+    }
+}
+
+private fun eyebrow() = TextStyle(Color(0xFFBCEBFF), 10.sp, FontWeight.Bold, letterSpacing = 1.7.sp)
+private fun heading(size: Int) = TextStyle(Color.White, size.sp, FontWeight.SemiBold)
+private fun body(size: Int = 12) = TextStyle(Color(0xFFD8E2EF), size.sp, lineHeight = (size + 5).sp)
