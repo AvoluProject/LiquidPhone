@@ -20,5 +20,7 @@ done
 for name in DampedDragAnimation.kt InteractiveHighlight.kt DragGestureInspector.kt; do
     cp "$SOURCE/utils/$name" "$APP_SOURCE/utils/$name"
 done
+mkdir -p app/src/main/res/drawable-nodpi
+cp "$UPSTREAM_ROOT/app/src/commonMain/composeResources/drawable/wallpaper_light.webp" app/src/main/res/drawable-nodpi/liquidphone_wallpaper.webp
 cp "$UPSTREAM_ROOT/LICENSE" LICENSE-AndroidLiquidGlass
 echo "Imported original Backdrop 2.0.1 sources from $UPSTREAM_REF."
