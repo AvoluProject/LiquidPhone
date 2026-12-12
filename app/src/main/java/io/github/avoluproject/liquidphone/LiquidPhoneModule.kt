@@ -270,7 +270,7 @@ private object PhoneHooks {
                     runCatching { XposedHelpers.callMethod(view, "setThumbTintList", accent) }
                     runCatching { XposedHelpers.callMethod(view, "setTrackTintList", unchecked) }
                 }
-                applyGlassBackground(view, s)
+                applyGlassBackground(view, s, windowRoot, snapshot)
                 return
             }
         }
@@ -284,7 +284,7 @@ private object PhoneHooks {
         if (isDialKey && !s.dialPad) return
         if (!isDialKey && packageName == LiquidPhoneEntry.INCALL_PACKAGE && !s.inCallControls) return
         if (!isDialKey && packageName == LiquidPhoneEntry.PHONE_PACKAGE && !s.buttons) return
-        applyGlassBackground(view, s)
+        applyGlassBackground(view, s, windowRoot, snapshot)
     }
 
     private fun isButtonCandidate(view: View): Boolean {
