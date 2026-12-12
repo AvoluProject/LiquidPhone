@@ -40,7 +40,11 @@ internal data class LiquidPhoneSettings(
     val borderStrength: Float = 0.62f,
     val cornerRadiusDp: Float = 24f,
     val accentColor: Int = 0xFF69CFFF.toInt(),
-    val motionPreset: Int = 0
+    val motionPreset: Int = 0,
+    val blurRadiusDp: Float = 8f,
+    val refractionHeightDp: Float = 14f,
+    val refractionAmountDp: Float = 26f,
+    val selectedApps: Set<String> = emptySet()
 )
 
 internal object LiquidPhoneSettingsStore {
@@ -60,7 +64,11 @@ internal object LiquidPhoneSettingsStore {
             borderStrength = p.getFloat("border_strength", 0.62f),
             cornerRadiusDp = p.getFloat("corner_radius_dp", 24f),
             accentColor = p.getInt("accent_color", 0xFF69CFFF.toInt()),
-            motionPreset = p.getInt("motion_preset", 0)
+            motionPreset = p.getInt("motion_preset", 0),
+            blurRadiusDp = p.getFloat("blur_radius_dp", 8f),
+            refractionHeightDp = p.getFloat("refraction_height_dp", 14f),
+            refractionAmountDp = p.getFloat("refraction_amount_dp", 26f),
+            selectedApps = p.getStringSet("selected_apps", emptySet())?.toSet().orEmpty()
         )
     }
 
@@ -79,6 +87,10 @@ internal object LiquidPhoneSettingsStore {
             .putFloat("corner_radius_dp", s.cornerRadiusDp.coerceIn(8f, 36f))
             .putInt("accent_color", s.accentColor)
             .putInt("motion_preset", s.motionPreset.coerceIn(0, 2))
+            .putFloat("blur_radius_dp", s.blurRadiusDp.coerceIn(0f, 24f))
+            .putFloat("refraction_height_dp", s.refractionHeightDp.coerceIn(2f, 28f))
+            .putFloat("refraction_amount_dp", s.refractionAmountDp.coerceIn(4f, 42f))
+            .putStringSet("selected_apps", s.selectedApps.toSet())
             .commit()
 
         runCatching {
@@ -110,6 +122,13 @@ private object PhoneHooks {
     private const val TAG = "LiquidPhone"
 
     fun install(packageName: String) {
+        val startupSettings = readSettings() ?: return
+        val isBuiltInTarget =
+            packageName == LiquidPhoneEntry.PHONE_PACKAGE ||
+            packageName == LiquidPhoneEntry.INCALL_PACKAGE
+        if (!startupSettings.enabled || (!isBuiltInTarget && packageName !in startupSettings.selectedApps)) {
+            return
+        }
         try {
             val activityHook = object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
@@ -281,7 +300,11 @@ private object PhoneHooks {
                 borderStrength = prefs.getFloat("border_strength", 0.62f).coerceIn(0.1f, 1f),
                 cornerRadiusDp = prefs.getFloat("corner_radius_dp", 24f).coerceIn(8f, 36f),
                 accentColor = prefs.getInt("accent_color", 0xFF69CFFF.toInt()),
-                motionPreset = prefs.getInt("motion_preset", 0).coerceIn(0, 2)
+                motionPreset = prefs.getInt("motion_preset", 0).coerceIn(0, 2),
+                blurRadiusDp = prefs.getFloat("blur_radius_dp", 8f).coerceIn(0f, 24f),
+                refractionHeightDp = prefs.getFloat("refraction_height_dp", 14f).coerceIn(2f, 28f),
+                refractionAmountDp = prefs.getFloat("refraction_amount_dp", 26f).coerceIn(4f, 42f),
+                selectedApps = prefs.getStringSet("selected_apps", emptySet())?.toSet().orEmpty()
             )
         }.onFailure {
             XposedBridge.log(TAG + ": cannot read preferences: " + it.message)
